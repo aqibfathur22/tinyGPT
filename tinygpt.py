@@ -5,7 +5,6 @@ import random
 
 from transformer_blocks import Block
 
-
 print("Torch version:", torch.__version__)
 print("CUDA available:", torch.cuda.is_available())
 print("GPU name:", torch.cuda.get_device_name(0) if torch.cuda.is_available() else "None")
@@ -16,11 +15,13 @@ import sentencepiece as spm
 with open("corpus.txt", "r", encoding="utf-8") as f:
     text = f.read()
 
+model_type = "char"
+
 spm.SentencePieceTrainer.Train(
     input="corpus.txt",
     model_prefix="tokenizer",
-    vocab_size=40,     
-    model_type="bpe"
+    vocab_size=50,     
+    model_type=model_type
 )
 
 sp = spm.SentencePieceProcessor()
@@ -34,24 +35,18 @@ print(data)
 vocab_size = sp.get_piece_size() 
 print(vocab_size)
 
-
-
-block_size = 6 
-embedding_dim = 32
-n_heads = 2  
-n_layers = 2 
+block_size = 32 
+embedding_dim = 64
+n_heads = 2 
+n_layers = 2
 lr = 1e-3 
 epochs = 1500  
-
 
 def get_batch(batch_size=16):
     ix = torch.randint(len(data) - block_size, (batch_size,))  
     x = torch.stack([data[i:i+block_size] for i in ix])  
     y = torch.stack([data[i+1:i+block_size+1] for i in ix]) 
     return x, y
-
-
-
 
 class TinyGPT(nn.Module):
     def __init__(self):
@@ -89,34 +84,21 @@ class TinyGPT(nn.Module):
             idx = torch.cat((idx, next_idx), dim=1)
         return idx
 
+if __name__ == "__main__":
+    model = TinyGPT()
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
 
+    for step in range(epochs):
+        xb, yb = get_batch() 
+        logits, loss = model(xb, yb)
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        if step % 300 == 0:
+            print(f"Step {step}, loss={loss.item():.4f}")
+    
+    save_model = f"model_{model_type}_{loss.item():.4f}.pth"
 
-model = TinyGPT()
-optimizer = torch.optim.AdamW(model.parameters(), lr=lr)
-
-for step in range(epochs):
-    xb, yb = get_batch() 
-    logits, loss = model(xb, yb)
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
-    if step % 300 == 0:
-        print(f"Step {step}, loss={loss.item():.4f}")
-
-
-
-
-
-import sentencepiece as spm
-sp = spm.SentencePieceProcessor()
-sp.load("tokenizer.model")
-
-context = torch.tensor([sp.encode("machine learning")], dtype=torch.long)
-
-out = model.generate(context, max_new_tokens=100)
-
-print("\nGenerated text:\n")
-
-
-generated_ids = out[0].tolist()
-print(sp.decode(generated_ids))
+    # Simpan model setelah selesai training
+    torch.save(model.state_dict(), save_model)
+    print("Training selesai dan model disimpan ke " + save_model)
